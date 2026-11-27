@@ -551,7 +551,7 @@ table.data{border-collapse:collapse;background:#fff;font-size:14px}
 table.data th,table.data td{border:1px solid #b8c7d8;padding:6px 10px;text-align:right}
 table.data th{background:#dceafa}
 table.data td:first-child,table.data th:first-child{text-align:left}
-.note{background:#fff4d6;border:2px solid #d6a52b;border-left:6px solid #a66b00;border-radius:10px;padding:12px 16px;color:#573b00}
+.note{background:#e8f1fb;border:2px solid #7fa6cf;border-left:6px solid #12345a;border-radius:10px;padding:12px 16px;color:#12345a;font-weight:600}
 .scroll{overflow-x:auto}
 """
 
@@ -619,6 +619,49 @@ def build_report(df: pd.DataFrame, labels: dict | None, reference: pd.DataFrame,
     parts += ["<h2>Reference values used</h2>", table(ref, index=False)]
     parts.append("</div></body></html>")
     return "".join(parts).encode("utf-8")
+
+def hardness_class(value: float):
+    """USGS-style hardness classes (mg/L as CaCO3) with a card colour."""
+    if value <= 60:
+        return "Soft", "#247BA0"
+    if value <= 120:
+        return "Moderately hard", "#087F75"
+    if value <= 180:
+        return "Hard", "#7256A8"
+    return "Very hard", "#A21CAF"
+
+
+def dominant_cation(df: pd.DataFrame, sample: str):
+    """Which major cation has the largest equivalent concentration (sodium includes potassium when reported)."""
+    needed = ["Calcium", "Magnesium", "Sodium"]
+    if any(p not in df.index or pd.isna(df.at[p, sample]) for p in needed):
+        return None
+    meq = {
+        "Calcium": df.at["Calcium", sample] / 20.04,
+        "Magnesium": df.at["Magnesium", sample] / 12.15,
+        "Sodium": df.at["Sodium", sample] / 22.99,
+    }
+    if "Potassium" in df.index and pd.notna(df.at["Potassium", sample]):
+        meq["Sodium"] += df.at["Potassium", sample] / 39.10
+    return f"{max(meq, key=meq.get)}-dominant"
+
+
+def sample_profile(df: pd.DataFrame, sample: str, labels: dict | None = None) -> dict:
+    column = df[sample]
+    hardness = column.get("Total Hardness", np.nan)
+    alkalinity = column.get("Total Alkalinity", np.nan)
+    name, colour = hardness_class(hardness) if pd.notna(hardness) else (None, "#12345A")
+    return {
+        "title": label_text(sample, labels),
+        "hardness_class": name,
+        "colour": colour,
+        "type": dominant_cation(df, sample),
+        "hardness": None if pd.isna(hardness) else float(hardness),
+        "alkalinity": None if pd.isna(alkalinity) else float(alkalinity),
+        "reported": int(column.notna().sum()),
+        "total": len(df),
+    }
+
 
 # ======================= END GROUNDWATER LOGIC =======================
 
@@ -741,7 +784,7 @@ p, li, label, .stMarkdown, .stCaption {
 
 /* SECTION LABELS */
 .section-kicker {
-    color: #087F75 !important;
+    color: #066B63 !important;
     font-weight: 800;
     letter-spacing: 2px;
 }
@@ -776,18 +819,154 @@ p, li, label, .stMarkdown, .stCaption {
     color: #172B4D !important;
 }
 
-/* WARNING BOX */
-.callout {
-    background: #FFF4D6 !important;
-    border: 2px solid #D6A52B;
-    border-left: 6px solid #A66B00;
-    border-radius: 12px;
-    padding: 1rem;
-    color: #573B00 !important;
+/* ALERTS: one high-contrast style for every message box */
+[data-testid="stAlert"],
+[data-testid="stSidebar"] [data-testid="stAlert"] {
+    background: #E8F1FB !important;
+    border: 2px solid #7FA6CF !important;
+    border-left: 6px solid #12345A !important;
+    border-radius: 12px !important;
 }
 
-.callout * {
-    color: #573B00 !important;
+[data-testid="stAlert"] *,
+[data-testid="stSidebar"] [data-testid="stAlert"] * {
+    color: #12345A !important;
+    font-weight: 600;
+}
+
+/* SIDEBAR STATUS BADGE */
+.status-pill {
+    display: inline-block;
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    background: #087F75 !important;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+}
+
+[data-testid="stSidebar"] .status-pill,
+[data-testid="stSidebar"] .status-pill * {
+    color: #FFFFFF !important;
+}
+
+/* EXPANDERS, FILE UPLOADER, TABLE EDITOR */
+[data-testid="stExpander"] {
+    background: #FFFFFF !important;
+    border: 2px solid #B8C7D8 !important;
+    border-radius: 12px !important;
+}
+
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] summary * {
+    color: #12345A !important;
+    font-weight: 700 !important;
+}
+
+[data-testid="stFileUploaderDropzone"] {
+    background: #FFFFFF !important;
+    border: 2px dashed #64748B !important;
+}
+
+[data-testid="stFileUploaderDropzone"] * {
+    color: #172B4D !important;
+}
+
+/* ANIMATED HERO */
+@keyframes flow {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+@keyframes drift {
+    0% { transform: translateY(0); }
+    50% { transform: translateY(-12px); }
+    100% { transform: translateY(0); }
+}
+
+.hero-animated {
+    position: relative;
+    overflow: hidden;
+    padding: 2.4rem;
+    border-radius: 22px;
+    border: 2px solid #0B526F;
+    background: linear-gradient(120deg, #0B3C5D, #087F75, #247BA0, #0B3C5D);
+    background-size: 300% 300%;
+    animation: flow 16s ease infinite;
+    box-shadow: 0 10px 26px rgba(18,52,90,0.25);
+}
+
+.hero-animated h1,
+.hero-animated p,
+.hero-animated .hero-kicker {
+    color: #FFFFFF !important;
+    position: relative;
+    z-index: 2;
+}
+
+.hero-animated h1 { font-size: clamp(2.4rem, 5vw, 4rem); }
+
+.drop {
+    position: absolute;
+    font-size: 2.2rem;
+    opacity: 0.9;
+    animation: drift 4s ease-in-out infinite;
+    z-index: 1;
+}
+
+/* STAT AND SAMPLE CARDS */
+.stat-card {
+    background: #FFFFFF !important;
+    border: 2px solid #B8C7D8;
+    border-top: 6px solid var(--accent, #087F75);
+    border-radius: 16px;
+    padding: 1rem 1.2rem;
+    box-shadow: 0 6px 16px rgba(18,52,90,0.08);
+    transition: transform 0.2s ease;
+}
+
+.stat-card:hover { transform: translateY(-4px); }
+
+.stat-card .num {
+    font-size: 2.1rem;
+    font-weight: 800;
+    color: #12345A !important;
+    line-height: 1.1;
+}
+
+.stat-card .lbl {
+    font-weight: 700;
+    color: #334155 !important;
+}
+
+.sample-card {
+    background: #FFFFFF !important;
+    border: 2px solid #B8C7D8;
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 8px 20px rgba(18,52,90,0.10);
+    margin-bottom: 1rem;
+}
+
+.sample-card .top {
+    padding: 0.9rem 1.1rem;
+    background: var(--accent, #087F75);
+}
+
+.sample-card .top, .sample-card .top * { color: #FFFFFF !important; font-weight: 800; }
+
+.sample-card .body { padding: 0.9rem 1.1rem; }
+
+.sample-card .body, .sample-card .body * { color: #172B4D !important; }
+
+.sample-card .chip {
+    display: inline-block;
+    margin: 0.2rem 0.3rem 0.2rem 0;
+    padding: 0.2rem 0.7rem;
+    border-radius: 999px;
+    background: #E8F1FB !important;
+    border: 1px solid #7FA6CF;
+    font-weight: 700;
 }
 
 /* SUCCESS BOX */
@@ -980,16 +1159,11 @@ def report_html(inputs, ranked):
     pH: {inputs['ph']} | Contact time: {inputs['minutes']} min</p>
     <h2>Candidate comparison</h2><table style="border-collapse:collapse" border="1" cellpadding="10">
     <tr style="background:#dceafa"><th>Material</th><th>Illustrative score</th><th>Fit</th></tr>{rows}</table>
-    <p style="background:#fff4d6;padding:14px;border-radius:8px"><b>Important limitation:</b>
+    <p style="background:#e8f1fb;color:#12345a;border:2px solid #7fa6cf;padding:14px;border-radius:8px"><b>Important limitation:</b>
     Scores are demonstration heuristic outputs, not experimental data or validated AI predictions.
     They do not establish actual removal efficiency or drinking-water safety.</p></body></html>""".encode("utf-8")
 
 
-def show_science_note(text="Scores are illustrative heuristic outputs, not measured removal efficiencies or validated predictions."):
-    st.markdown(
-        f'<div class="callout">🔎 <b>Scientific note:</b> {text}</div>',
-        unsafe_allow_html=True,
-    )
 
 
 def material_cards():
@@ -1005,7 +1179,7 @@ def material_cards():
 
 
 # ------------------------ GROUNDWATER HELPERS -----------------------
-GW_COLORS = ["#087F75", "#247BA0", "#7256A8", "#B7791F", "#C2410C", "#475569", "#BE185D", "#4D7C0F"]
+GW_COLORS = ["#087F75", "#247BA0", "#7256A8", "#E11D48", "#C2410C", "#475569", "#BE185D", "#4D7C0F"]
 
 
 def gw_set(table):
@@ -1064,7 +1238,7 @@ def gw_bar(df, parameter, labels, reference):
         # Draw a reference line only when it sits close enough to the data to keep the bars readable.
         if limit is not None and limit <= 3 * max(top, 1e-9):
             fig.add_hline(
-                y=limit, line_dash="dash", line_color="#A66B00",
+                y=limit, line_dash="dash", line_color="#BE123C",
                 annotation_text=f"Reference value ({side}) {limit:g}", annotation_position="top left",
             )
             top = max(top, limit)
@@ -1099,6 +1273,27 @@ def gw_heatmap(df, labels):
     )
     fig.update_xaxes(side="top")
     return plot_layout(fig, max(420, 42 * len(scaled) + 150))
+
+
+def gw_radar(df, labels):
+    axes = [
+        p for p in ("Calcium", "Magnesium", "Sodium", "Total Hardness", "Total Alkalinity", "Sulphate")
+        if p in df.index and df.loc[p].notna().all() and df.loc[p].max() > 0
+    ]
+    if len(axes) < 3 or df.shape[1] < 2:
+        return None
+    fig = go.Figure()
+    for i, sample in enumerate(df.columns):
+        values = [float(df.at[p, sample] / df.loc[p].max()) for p in axes]
+        fig.add_trace(go.Scatterpolar(
+            r=values + values[:1], theta=axes + axes[:1], fill="toself", opacity=0.55,
+            name=label_text(sample, labels), line=dict(color=GW_COLORS[i % len(GW_COLORS)], width=3),
+        ))
+    fig.update_layout(
+        title="Major-ion profile (each axis is scaled so the highest sample equals 1)",
+        polar=dict(radialaxis=dict(range=[0, 1], tickfont=dict(color="#26364A"))),
+    )
+    return plot_layout(fig, 520)
 
 
 def gw_corr(df):
@@ -1139,12 +1334,12 @@ page = st.sidebar.radio(
     [
         "Home", "Groundwater Data", "Groundwater Analysis", "Remediation Research", "Assessment Report",
         "Water Analyzer", "What-if Simulator", "Material Explorer",
-        "AI Comparison", "Sustainability", "Research Library", "About & Limitations",
+        "AI Comparison", "Sustainability", "Research Library", "Nano Quiz", "About & Limitations",
     ],
 )
 st.sidebar.divider()
 st.sidebar.markdown("**Prototype status**")
-st.sidebar.success("Computational demo")
+st.sidebar.markdown('<span class="status-pill">● Computational demo</span>', unsafe_allow_html=True)
 st.sidebar.caption("Scenario pages use illustrative scores. The groundwater pages use laboratory results you provide.")
 st.sidebar.markdown("---")
 st.sidebar.caption("Built around green chemistry, nanomaterials and responsible innovation.")
@@ -1152,7 +1347,10 @@ st.sidebar.caption("Built around green chemistry, nanomaterials and responsible 
 # -------------------------------- HOME ------------------------------
 if page == "Home":
     st.markdown("""
-    <div class="hero">
+    <div class="hero-animated">
+      <span class="drop" style="right:8%;top:14%">💧</span>
+      <span class="drop" style="right:20%;top:52%;animation-delay:1.2s">💧</span>
+      <span class="drop" style="right:3%;top:62%;animation-delay:2.1s">🧪</span>
       <div class="hero-kicker">Green chemistry • Nanotechnology • Water innovation</div>
       <h1>EcoNano AI</h1>
       <p>Explore candidate nanomaterials for water remediation, compare hypothetical treatment
@@ -1190,6 +1388,24 @@ if page == "Home":
                 unsafe_allow_html=True,
             )
     st.write("")
+    glance_df, glance_labels, _ = gw_ensure()
+    st.markdown('<div class="section-kicker">YOUR GROUNDWATER DATA AT A GLANCE</div>', unsafe_allow_html=True)
+    glance = [
+        (glance_df.shape[1], "Samples", "#087F75"),
+        (glance_df.shape[0], "Parameters", "#247BA0"),
+        (f"{int(glance_df.notna().sum().sum())}/{glance_df.size}", "Values reported", "#7256A8"),
+    ]
+    if "Total Hardness" in glance_df.index and glance_df.loc["Total Hardness"].notna().any():
+        top_sample = glance_df.loc["Total Hardness"].idxmax()
+        glance.append((f"{glance_df.at['Total Hardness', top_sample]:g}",
+                       f"Highest hardness, {label_text(top_sample, glance_labels)}", "#A21CAF"))
+    for col, (number, caption, accent) in zip(st.columns(len(glance)), glance):
+        col.markdown(
+            f'<div class="stat-card" style="--accent:{accent}"><div class="num">{number}</div>'
+            f'<div class="lbl">{caption}</div></div>',
+            unsafe_allow_html=True,
+        )
+    st.write("")
     st.markdown('<div class="section-kicker">THE CHALLENGE</div>', unsafe_allow_html=True)
     st.subheader("Cleaner water needs smarter material choices.")
     st.write(
@@ -1200,10 +1416,6 @@ if page == "Home":
     st.markdown("### 🧬 Candidate material landscape")
     material_cards()
     st.write("")
-    show_science_note(
-        "Current scores are generated by a transparent demonstration formula. "
-        "They are not trained-model predictions, experimental findings or certified treatment results."
-    )
 
 # --------------------------- WATER ANALYZER -------------------------
 elif page == "Water Analyzer":
@@ -1248,7 +1460,7 @@ elif page == "Water Analyzer":
             color="Material",
             text="Illustrative score (%)",
             title="Candidate comparison • illustrative score",
-            color_discrete_sequence=["#087F75", "#247BA0", "#7256A8", "#B7791F"],
+            color_discrete_sequence=["#087F75", "#247BA0", "#7256A8", "#E11D48"],
         )
         chart.update_traces(textposition="outside", marker_line_width=0)
         chart.update_yaxes(range=[0, 108], title="Illustrative score (%)")
@@ -1261,10 +1473,6 @@ elif page == "Water Analyzer":
             unsafe_allow_html=True,
         )
         st.write("")
-        show_science_note(
-            "A higher score only means the candidate ranks higher under this app's assumptions. "
-            "It does not prove real-world removal efficiency or drinking-water safety."
-        )
         st.download_button(
             "⬇️ Download scenario report (HTML)",
             report_html(data, ranked),
@@ -1325,9 +1533,6 @@ elif page == "What-if Simulator":
     fig_ph.update_traces(line=dict(width=4, color="#7256A8"))
     fig_ph.update_yaxes(range=[0, 100])
     st.plotly_chart(plot_layout(fig_ph), use_container_width=True)
-    show_science_note(
-        "These curves are produced by a demonstration heuristic, not fitted adsorption or kinetic data."
-    )
 
 # --------------------------- MATERIAL EXPLORER ----------------------
 elif page == "Material Explorer":
@@ -1348,7 +1553,6 @@ elif page == "Material Explorer":
     a.metric("🌱 Indicative green profile", f'{details["green"]}/5')
     b.metric("♻️ Indicative reusability", f'{details["reuse"]}/5')
     c.metric("💰 Relative cost score", f'{details["cost"]}/5')
-    st.warning(f'**Research caution:** {details["caution"]}')
     st.subheader("Compare all candidate materials")
     comparison = pd.DataFrame([
         {
@@ -1361,7 +1565,6 @@ elif page == "Material Explorer":
         for n, d in MATERIALS.items()
     ])
     st.dataframe(comparison, use_container_width=True, hide_index=True)
-    show_science_note("The material ratings are indicative discussion values, not standardized measurements.")
 
 # ----------------------------- AI COMPARISON -----------------------
 elif page == "AI Comparison":
@@ -1389,15 +1592,11 @@ elif page == "AI Comparison":
         y="Illustrative score (%)",
         color="Material",
         title="Rule-based candidate ranking",
-        color_discrete_sequence=["#087F75", "#247BA0", "#7256A8", "#B7791F"],
+        color_discrete_sequence=["#087F75", "#247BA0", "#7256A8", "#E11D48"],
     )
     fig.update_traces(textposition="outside")
     fig.update_layout(yaxis_range=[0, 108])
     st.plotly_chart(plot_layout(fig), use_container_width=True)
-    st.warning(
-        "Do not use this ranking to select a real treatment process without literature review, "
-        "laboratory validation and safety assessment."
-    )
 
 # ---------------------------- SUSTAINABILITY ------------------------
 elif page == "Sustainability":
@@ -1469,10 +1668,6 @@ elif page == "Research Library":
     st.write(
         "For each primary paper, record the pollutant, nanomaterial, synthesis route, pH, dose, "
         "contact time, light conditions (if relevant), measured removal, reuse cycles and DOI."
-    )
-    st.warning(
-        "Add verified primary papers and DOI links before treating this page as a formal bibliography. "
-        "The app's scores are not published experimental findings."
     )
 
 # --------------------------- GROUNDWATER DATA -----------------------
@@ -1571,9 +1766,6 @@ elif page == "Groundwater Data":
     shown.insert(0, "Unit", [unit_for(p) for p in shown.index])
     shown.columns = ["Unit"] + [label_text(c, labels) for c in df.columns]
     st.dataframe(shown, use_container_width=True)
-    show_science_note(
-        "These are the values you entered or uploaded. The app does not check them against the laboratory report."
-    )
 
 # -------------------------- GROUNDWATER ANALYSIS --------------------
 elif page == "Groundwater Analysis":
@@ -1594,14 +1786,37 @@ elif page == "Groundwater Analysis":
     measured = [p for p in sub.index if sub.loc[p].notna().any()]
     findings = screen(sub, reference, labels)
     flagged = sorted(set(findings.loc[findings["Finding"] == "Check the entry", "Parameter"]))
-    tab_screen, tab_param, tab_over, tab_rel = st.tabs(
-        ["Data screening", "Parameter explorer", "Overview", "Relationships"]
+    tab_cards, tab_screen, tab_param, tab_over, tab_rel = st.tabs(
+        ["Sample profiles", "Data screening", "Parameter explorer", "Overview", "Relationships"]
     )
+
+    with tab_cards:
+        st.write(
+            "One card per sample. Hardness classes use the common USGS bands for mg/L as CaCO3. "
+            "The water type is the major cation with the largest equivalent concentration among those reported."
+        )
+        card_cols = st.columns(3)
+        for i, sample in enumerate(sub.columns):
+            profile = sample_profile(sub, sample, labels)
+            chips = []
+            if profile["hardness_class"]:
+                chips.append(f"{profile['hardness_class']} water ({profile['hardness']:g})")
+            if profile["type"]:
+                chips.append(profile["type"])
+            if profile["alkalinity"] is not None:
+                chips.append(f"Alkalinity {profile['alkalinity']:g}")
+            chips.append(f"{profile['reported']} of {profile['total']} parameters")
+            chip_html = "".join(f'<span class="chip">{chip}</span>' for chip in chips)
+            card_cols[i % 3].markdown(
+                f'<div class="sample-card" style="--accent:{profile["colour"]}">'
+                f'<div class="top">💧 {profile["title"]}</div><div class="body">{chip_html}</div></div>',
+                unsafe_allow_html=True,
+            )
 
     with tab_screen:
         st.write(
             "This is a rule-based check of the reported values. It compares them with the reference values below, "
-            "points out entries worth confirming and lists missing measurements. It is not a machine-learning model."
+            "points out entries worth confirming and lists missing measurements. It is not a machine-learning model, and it does not decide whether the water is safe to drink."
         )
         with st.expander("Reference values used for screening"):
             st.caption(
@@ -1663,10 +1878,6 @@ elif page == "Groundwater Analysis":
         st.subheader("Preliminary observations")
         for note in observations(sub, labels, reference):
             st.markdown(f"- {note}")
-        show_science_note(
-            "These observations describe the reported numbers. The app does not label groundwater as safe or unsafe. "
-            "That needs a full set of measurements, the standard that applies to the intended use and laboratory quality control."
-        )
 
     with tab_param:
         if not measured:
@@ -1711,6 +1922,10 @@ elif page == "Groundwater Analysis":
                 "Each row is scaled from 0 (lowest selected sample) to 1 (highest) so parameters with different units can share "
                 "one chart. The colour shows rank within a row. It does not show how high the concentration is."
             )
+        radar = gw_radar(sub, labels)
+        if radar is not None:
+            st.subheader("Major-ion profile")
+            st.plotly_chart(radar, use_container_width=True)
         st.subheader("Compare parameters side by side")
         options = [p for p in measured if sub.loc[p].notna().sum() >= 2]
         picked = st.multiselect(
@@ -1774,11 +1989,6 @@ elif page == "Remediation Research":
     st.subheader("Possible research directions")
     for item in research_directions(df, labels):
         st.markdown(f"- {item}")
-    show_science_note(
-        "The measured parameters are mostly dissolved major ions. ZnO and TiO₂ are mainly studied for organic pollutants, "
-        "and Fe₃O₄ for adsorption of selected contaminants. None of them is an established treatment for hardness, sodium or "
-        "sulphate, and any claim of removal would need laboratory testing on these waters."
-    )
 
 # ---------------------------- ASSESSMENT REPORT ---------------------
 elif page == "Assessment Report":
@@ -1812,6 +2022,49 @@ elif page == "Assessment Report":
     else:
         st.info("Select the button above to build the report.")
 
+# ------------------------------- NANO QUIZ --------------------------
+elif page == "Nano Quiz":
+    st.markdown('<div class="section-kicker">TEST YOUR KNOWLEDGE</div>', unsafe_allow_html=True)
+    st.title("🎯 Nano Water Quiz")
+    st.write("Five quick questions based on what this website covers. Pick an answer for each one, then check your score.")
+    quiz = [
+        ("Which material on this site is described as a magnetic adsorbent?",
+         ["ZnO", "TiO₂", "Fe₃O₄", "Biochar composite"], "Fe₃O₄",
+         "Fe₃O₄ can be pulled out of water with a magnet, which is why it is studied for separation."),
+        ("Which pair is mainly studied for light-driven (photocatalytic) breakdown of organic pollutants?",
+         ["ZnO and TiO₂", "Fe₃O₄ and biochar", "Only biochar", "Neither"], "ZnO and TiO₂",
+         "Both are photocatalysts. Many TiO₂ forms need UV light unless they are modified."),
+        ("Why can high alkalinity matter in a photocatalysis experiment?",
+         ["It makes the water acidic", "Bicarbonate can react with the radicals that drive the reaction",
+          "It turns nanoparticles into metal", "It never matters"],
+         "Bicarbonate can react with the radicals that drive the reaction",
+         "Water chemistry can slow the reaction, so tests in pure water may not carry over to groundwater."),
+        ("What does an ionic balance check show?",
+         ["Whether the water is safe to drink", "Whether positive and negative charge from the measured ions roughly match",
+          "The age of the groundwater", "The bacteria count"],
+         "Whether positive and negative charge from the measured ions roughly match",
+         "It is a quality check on a lab analysis. A large imbalance points to a missing ion or an error."),
+        ("Does a green synthesis route automatically make a nanomaterial safe?",
+         ["Yes, always", "No, safety needs evidence across the whole life cycle", "Only for metal oxides", "Only below 100 nm"],
+         "No, safety needs evidence across the whole life cycle",
+         "Residues, leaching and end-of-life handling still need to be checked."),
+    ]
+    answers = []
+    for i, (question, options, _, _) in enumerate(quiz):
+        answers.append(st.radio(f"{i + 1}. {question}", options, index=None, key=f"quiz_{i}"))
+    if st.button("Check my answers", use_container_width=True):
+        score_total = sum(1 for given, item in zip(answers, quiz) if given == item[2])
+        st.markdown(
+            f'<div class="stat-card" style="--accent:#087F75"><div class="num">{score_total} / {len(quiz)}</div>'
+            f'<div class="lbl">Your score</div></div>',
+            unsafe_allow_html=True,
+        )
+        for i, (given, item) in enumerate(zip(answers, quiz)):
+            mark = "✅" if given == item[2] else "❌"
+            st.markdown(f"{mark} **Question {i + 1}.** Answer: {item[2]}. {item[3]}")
+        if score_total >= 4:
+            st.balloons()
+
 # ------------------------- ABOUT & LIMITATIONS ---------------------
 else:
     st.markdown('<div class="section-kicker">PROJECT TRANSPARENCY</div>', unsafe_allow_html=True)
@@ -1832,6 +2085,7 @@ else:
         "- Screens reported values against editable reference values and lists missing measurements\n"
         "- Describes how three nanomaterials relate to the measured water chemistry\n"
         "- Provides material mechanisms and sustainability discussion prompts\n"
+        "- Shows sample profile cards, a major-ion radar chart and a short quiz\n"
         "- Generates downloadable HTML scenario and groundwater assessment reports"
     )
     st.subheader("What it does not do")
